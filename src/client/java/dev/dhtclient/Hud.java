@@ -4,11 +4,15 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 /** Everything DHT Client draws on screen. */
 public class Hud {
@@ -17,6 +21,7 @@ public class Hud {
 	private static final int WHITE = 0xFFFFFFFF;
 	private static final int BOX = 0x80000000;
 	private static final int PRESSED = 0xC04FB8FF;
+	private static final int PANEL = 0xB0101018;
 
 	private static final EquipmentSlot[] ARMOR = {
 			EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
@@ -30,17 +35,54 @@ public class Hud {
 			return;
 		}
 
-		text(g, mc, "DHT Client", 4, 4, ACCENT);
-		text(g, mc, "FPS: " + mc.getFps(), 4, 16, WHITE);
-
-		PlayerInfo info = player.connection.getPlayerInfo(player.getUUID());
-		if (info != null) {
-			text(g, mc, "Ping: " + info.getLatency() + " ms", 4, 28, WHITE);
-		}
-
-		keystrokes(g, mc, 4, 44);
+		island(g, mc, player);
+		playerCard(g, mc, player);
+		keystrokes(g, mc, 4, 56);
 		armor(g, mc, player);
 		potions(g, mc, player);
+	}
+
+	/** The bar at the top middle: name, FPS, ping and the real time. */
+	private static void island(GuiGraphics g, Minecraft mc, LocalPlayer player) {
+		PlayerInfo info = player.connection.getPlayerInfo(player.getUUID());
+		int ping = info == null ? 0 : info.getLatency();
+		String name = "DHT Client";
+		String stats = "  |  " + mc.getFps() + " FPS  |  " + ping + " ms  |  "
+				+ LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"));
+		int width = mc.font.width(name) + mc.font.width(stats) + 20;
+		int x = (g.guiWidth() - width) / 2;
+
+		roundBox(g, x, 4, width, 18, PANEL);
+		g.drawString(mc.font, name, x + 10, 9, ACCENT, true);
+		g.drawString(mc.font, stats, x + 10 + mc.font.width(name), 9, WHITE, true);
+	}
+
+	/** Your face, name, health, food and position. */
+	private static void playerCard(GuiGraphics g, Minecraft mc, LocalPlayer player) {
+		roundBox(g, 4, 4, 136, 46, PANEL);
+		PlayerFaceRenderer.draw(g, player.getSkin(), 9, 9, 24);
+		g.drawString(mc.font, player.getName().getString(), 38, 9, WHITE, true);
+		bar(g, 38, 21, player.getHealth() / player.getMaxHealth(), 0xFFFF5566);
+		bar(g, 38, 28, player.getFoodData().getFoodLevel() / 20F, 0xFFFFB84F);
+		String position = String.format("XYZ %d %d %d",
+				player.getBlockX(), player.getBlockY(), player.getBlockZ());
+		g.drawString(mc.font, position, 9, 38, ACCENT, true);
+	}
+
+	/** A 96 pixel bar; amount goes from 0 (empty) to 1 (full). */
+	private static void bar(GuiGraphics g, int x, int y, float amount, int color) {
+		int filled = Math.round(96 * Math.max(0, Math.min(1, amount)));
+		g.fill(x, y, x + 96, y + 4, BOX);
+		g.fill(x, y, x + filled, y + 4, color);
+	}
+
+	/** A box with rounded corners. */
+	private static void roundBox(GuiGraphics g, int x, int y, int width, int height, int color) {
+		g.fill(x + 3, y, x + width - 3, y + 1, color);
+		g.fill(x + 1, y + 1, x + width - 1, y + 3, color);
+		g.fill(x, y + 3, x + width, y + height - 3, color);
+		g.fill(x + 1, y + height - 3, x + width - 1, y + height - 1, color);
+		g.fill(x + 3, y + height - 1, x + width - 3, y + height, color);
 	}
 
 	private static void keystrokes(GuiGraphics g, Minecraft mc, int x, int y) {
