@@ -10,6 +10,8 @@ import net.minecraft.core.particles.ParticleTypes;
 /** Effects made of particles that only you can see. */
 public class Visuals {
 	public static boolean wings = true;
+	public static final String[] WING_COLOR_NAMES = {"Blue", "White", "Black"};
+	public static int wingColor = 0; // 0 = blue, 1 = white, 2 = black
 	public static boolean aura = true;
 	public static boolean snow = true;
 	public static boolean steps = true; // jump rings and footstep dust

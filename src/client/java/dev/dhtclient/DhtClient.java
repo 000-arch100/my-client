@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRe
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
@@ -32,7 +33,16 @@ public class DhtClient implements ClientModInitializer {
 		KeyMapping snow = key("snow", GLFW.GLFW_KEY_J, category);
 		KeyMapping steps = key("steps", GLFW.GLFW_KEY_H, category);
 
+		KeyMapping wingColor = key("wing_color", GLFW.GLFW_KEY_I, category);
+
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			while (wingColor.consumeClick()) {
+				Visuals.wingColor = (Visuals.wingColor + 1) % Visuals.WING_COLOR_NAMES.length;
+				if (mc.player != null) {
+					mc.player.displayClientMessage(Component.literal(
+							"Wings: " + Visuals.WING_COLOR_NAMES[Visuals.wingColor]), true);
+				}
+			}
 			while (wings.consumeClick()) Visuals.wings = !Visuals.wings;
 			while (aura.consumeClick()) Visuals.aura = !Visuals.aura;
 			while (snow.consumeClick()) Visuals.snow = !Visuals.snow;

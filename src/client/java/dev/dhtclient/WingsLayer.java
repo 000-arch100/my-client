@@ -48,9 +48,20 @@ public class WingsLayer extends RenderLayer<AvatarRenderState, PlayerModel> {
 	private static void draw(PoseStack.Pose matrix, VertexConsumer consumer, int side) {
 		for (float[][] face : WingShape.FACES) {
 			for (float[] v : face) {
+				int red = (int) v[3];
+				int green = (int) v[4];
+				int blue = (int) v[5];
+				if (Visuals.wingColor != 0) {
+					// 0 = darkest part of the blue wing, 1 = lightest. Keeps the feathers visible.
+					float shade = Math.max(0, Math.min(1, ((red + green + blue) / 3F - 164) / 91F));
+					int grey = Visuals.wingColor == 1
+							? (int) (190 + 65 * shade)  // white with light grey tips
+							: (int) (65 - 50 * shade);  // black with dark grey tips
+					red = green = blue = grey;
+				}
 				// In player models y points down, so it is flipped here.
 				consumer.addVertex(matrix, v[0] * side, -v[1], v[2])
-						.setColor((int) v[3], (int) v[4], (int) v[5], 255)
+						.setColor(red, green, blue, 255)
 						.setUv(0.5F, 0.5F)
 						.setOverlay(OverlayTexture.NO_OVERLAY)
 						.setLight(GLOW)
