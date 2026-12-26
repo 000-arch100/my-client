@@ -23,6 +23,7 @@ public class DhtClient implements ClientModInitializer {
 		LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
 			if (renderer instanceof AvatarRenderer<?> avatar) {
 				helper.register(new WingsLayer(avatar));
+				helper.register(new AuraLayer(avatar));
 			}
 		});
 
@@ -35,7 +36,25 @@ public class DhtClient implements ClientModInitializer {
 
 		KeyMapping wingColor = key("wing_color", GLFW.GLFW_KEY_I, category);
 
+		KeyMapping aspect = key("aspect", GLFW.GLFW_KEY_N, category);
+
+		KeyMapping auraColor = key("aura_color", GLFW.GLFW_KEY_M, category);
+
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			while (auraColor.consumeClick()) {
+				Visuals.auraColor = (Visuals.auraColor + 1) % Visuals.AURA_COLORS.length;
+				if (mc.player != null) {
+					mc.player.displayClientMessage(Component.literal(
+							"Aura: " + Visuals.AURA_COLOR_NAMES[Visuals.auraColor]), true);
+				}
+			}
+			while (aspect.consumeClick()) {
+				AspectRatio.selected = (AspectRatio.selected + 1) % AspectRatio.NAMES.length;
+				if (mc.player != null) {
+					mc.player.displayClientMessage(Component.literal(
+							"Aspect ratio: " + AspectRatio.NAMES[AspectRatio.selected]), true);
+				}
+			}
 			while (wingColor.consumeClick()) {
 				Visuals.wingColor = (Visuals.wingColor + 1) % Visuals.WING_COLOR_NAMES.length;
 				if (mc.player != null) {
