@@ -7,13 +7,17 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityFeatureRendererRegistrationCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 /** The mod starts here. */
 public class DhtClient implements ClientModInitializer {
+	private boolean usedLastTick;
+
 	@Override
 	public void onInitializeClient() {
 		// Draw our HUD every frame, on top of the normal one.
@@ -43,9 +47,28 @@ public class DhtClient implements ClientModInitializer {
 		KeyMapping knife = key("knife", GLFW.GLFW_KEY_K, category);
 		KeyMapping inspect = key("inspect", GLFW.GLFW_KEY_R, category);
 
+		KeyMapping menu = key("menu", GLFW.GLFW_KEY_RIGHT_SHIFT, category);
+		Config.load();
+
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			while (menu.consumeClick()) {
+				if (mc.screen == null) mc.setScreen(new SettingsScreen(null));
+			}
+			// Swap the normal title screen for ours.
+			if (Config.customMenu && !MainMenuScreen.useVanilla
+					&& mc.screen != null && mc.screen.getClass() == TitleScreen.class) {
+				mc.setScreen(new MainMenuScreen());
+			}
+			Config.saveIfChanged();
 			while (knife.consumeClick()) Karambit.enabled = !Karambit.enabled;
 			while (inspect.consumeClick()) Karambit.inspect();
+			// Right click also inspects. Only on the first tick of the press.
+			boolean use = mc.screen == null && mc.options.keyUse.isDown();
+			if (use && !usedLastTick && mc.player != null
+					&& mc.player.getMainHandItem().is(ItemTags.SWORDS)) {
+				Karambit.inspect();
+			}
+			usedLastTick = use;
 			while (auraColor.consumeClick()) {
 				Visuals.auraColor = (Visuals.auraColor + 1) % Visuals.AURA_COLORS.length;
 				if (mc.player != null) {

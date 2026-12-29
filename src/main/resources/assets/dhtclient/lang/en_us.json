@@ -1,6 +1,7 @@
 {
 	"key.category.dhtclient.main": "DHT Client",
 	"key.dhtclient.wings": "Wings on/off",
+	"key.dhtclient.menu": "Open settings",
 	"key.dhtclient.knife": "Karambit on/off",
 	"key.dhtclient.inspect": "Inspect knife",
 	"key.dhtclient.aura_color": "Aura color",

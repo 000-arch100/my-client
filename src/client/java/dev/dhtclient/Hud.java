@@ -16,6 +16,13 @@ import java.time.format.DateTimeFormatter;
 
 /** Everything DHT Client draws on screen. */
 public class Hud {
+	// Which parts are shown. Change them in the settings menu.
+	public static boolean island = true;
+	public static boolean card = true;
+	public static boolean keys = true;
+	public static boolean armorHud = true;
+	public static boolean potionHud = true;
+
 	// Colors are written as 0xAARRGGBB (AA = how solid it is).
 	private static final int ACCENT = 0xFF4FB8FF;
 	private static final int WHITE = 0xFFFFFFFF;
@@ -35,11 +42,11 @@ public class Hud {
 			return;
 		}
 
-		island(g, mc, player);
-		playerCard(g, mc, player);
-		keystrokes(g, mc, 4, 56);
-		armor(g, mc, player);
-		potions(g, mc, player);
+		if (island) island(g, mc, player);
+		if (card) playerCard(g, mc, player);
+		if (keys) keystrokes(g, mc, 4, 56);
+		if (armorHud) armor(g, mc, player);
+		if (potionHud) potions(g, mc, player);
 	}
 
 	/** The bar at the top middle: name, FPS, ping and the real time. */

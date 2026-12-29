@@ -3,10 +3,14 @@ package dev.dhtclient;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
@@ -139,39 +143,78 @@ public class Karambit {
 		}
 	}
 
+	/** Your own arm, using your skin, holding the knife. */
 	private static void hand(PoseStack pose, SubmitNodeCollector collector, int light) {
-		int skin = 0xD6A080;
-		int shade = 0xBE896C;
-		box(pose, collector, light, -0.035F, -0.115F, -0.045F, 0.04F, -0.035F, 0.035F, skin);
-		for (int finger = 0; finger < 4; finger++) {
-			float top = -0.036F - finger * 0.021F;
-			box(pose, collector, light, -0.052F, top - 0.017F, -0.03F, -0.02F, top, 0.048F,
-					finger % 2 == 0 ? skin : shade);
+		LocalPlayer player = Minecraft.getInstance().player;
+		if (player == null) {
+			return;
 		}
+		PlayerSkin skin = player.getSkin();
+		Identifier texture = skin.body().texturePath();
+		// Slim skins have arms 3 pixels wide, the others 4.
+		int wide = skin.model() == PlayerModelType.SLIM ? 3 : 4;
+		float half = wide * 0.011F;
+
 		pose.pushPose();
 		pose.translate(0.01F, -0.08F, 0);
 		pose.mulPose(Axis.ZP.rotationDegrees(-132));
-		box(pose, collector, light, -0.04F, -0.045F, -0.045F, 0.04F, 0.55F, 0.045F, shade);
-		box(pose, collector, light, -0.05F, 0.14F, -0.055F, 0.05F, 0.62F, 0.055F, 0x2B3A55);
+		// The arm itself, then the outer layer (sleeve) a tiny bit bigger.
+		arm(pose, collector, texture, light, half, 0.044F, 0, wide, 16);
+		arm(pose, collector, texture, light, half, 0.044F, 0.004F, wide, 32);
 		pose.popPose();
 	}
 
-	private static void box(PoseStack pose, SubmitNodeCollector collector, int light,
-			float x0, float y0, float z0, float x1, float y1, float z1, int color) {
-		// Each face: 4 corners (which end of x, y, z), then its direction.
-		int[][] faces = {
-				{0, 1, 3, 2, -1, 0, 0}, {4, 6, 7, 5, 1, 0, 0}, {0, 4, 5, 1, 0, -1, 0},
-				{2, 3, 7, 6, 0, 1, 0}, {0, 2, 6, 4, 0, 0, -1}, {1, 5, 7, 3, 0, 0, 1}};
-		collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(WHITE), (matrix, consumer) -> {
-			for (int[] face : faces) {
-				for (int i = 0; i < 4; i++) {
-					int c = face[i];
-					vertex(consumer, matrix, (c & 4) == 0 ? x0 : x1, (c & 2) == 0 ? y0 : y1,
-							(c & 1) == 0 ? z0 : z1, color >> 16 & 255, color >> 8 & 255, color & 255,
-							light, face[4], face[5], face[6]);
-				}
-			}
+	/**
+	 * One arm box. The hand end is at the bottom (y0) and the shoulder at the top (y1).
+	 * top is where this layer starts in the skin picture (16 = arm, 32 = sleeve).
+	 */
+	private static void arm(PoseStack pose, SubmitNodeCollector collector, Identifier texture, int light,
+			float halfX, float halfZ, float grow, int wide, int top) {
+		float x0 = -halfX - grow;
+		float x1 = halfX + grow;
+		float z0 = -halfZ - grow;
+		float z1 = halfZ + grow;
+		float y0 = -0.05F - grow;
+		float y1 = 0.60F + grow;
+		int side = top + 4;
+		int end = top + 16;
+		collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(texture), (m, c) -> {
+			// front, back, outer side, inner side
+			face(m, c, light, x0, y0, y1, z1, x1, z1, 44, 44 + wide, side, end, 0, 0, 1);
+			face(m, c, light, x1, y0, y1, z0, x0, z0, 48 + wide, 48 + 2 * wide, side, end, 0, 0, -1);
+			face(m, c, light, x1, y0, y1, z1, x1, z0, 40, 44, side, end, 1, 0, 0);
+			face(m, c, light, x0, y0, y1, z0, x0, z1, 44 + wide, 48 + wide, side, end, -1, 0, 0);
+			// the two ends: hand, then shoulder
+			cap(m, c, light, x0, x1, y0, z0, z1, 44 + wide, 44 + 2 * wide, top, side, -1);
+			cap(m, c, light, x0, x1, y1, z0, z1, 44, 44 + wide, top, side, 1);
 		});
+	}
+
+	/** One long side. u and v are pixel positions in the 64x64 skin. */
+	private static void face(PoseStack.Pose m, VertexConsumer c, int light, float xa, float y0, float y1,
+			float za, float xb, float zb, int u0, int u1, int vTop, int vBottom, float nx, float ny, float nz) {
+		point(c, m, light, xa, y1, za, u0, vTop, nx, ny, nz);
+		point(c, m, light, xb, y1, zb, u1, vTop, nx, ny, nz);
+		point(c, m, light, xb, y0, zb, u1, vBottom, nx, ny, nz);
+		point(c, m, light, xa, y0, za, u0, vBottom, nx, ny, nz);
+	}
+
+	private static void cap(PoseStack.Pose m, VertexConsumer c, int light, float x0, float x1, float y,
+			float z0, float z1, int u0, int u1, int v0, int v1, float ny) {
+		point(c, m, light, x0, y, z0, u0, v0, 0, ny, 0);
+		point(c, m, light, x1, y, z0, u1, v0, 0, ny, 0);
+		point(c, m, light, x1, y, z1, u1, v1, 0, ny, 0);
+		point(c, m, light, x0, y, z1, u0, v1, 0, ny, 0);
+	}
+
+	private static void point(VertexConsumer c, PoseStack.Pose m, int light, float x, float y, float z,
+			int u, int v, float nx, float ny, float nz) {
+		c.addVertex(m, x, y, z)
+				.setColor(255, 255, 255, 255)
+				.setUv(u / 64F, v / 64F)
+				.setOverlay(OverlayTexture.NO_OVERLAY)
+				.setLight(light)
+				.setNormal(m, nx, ny, nz);
 	}
 
 	private static void vertex(VertexConsumer consumer, PoseStack.Pose matrix, float x, float y, float z,
