@@ -61,7 +61,17 @@ public class DhtClient implements ClientModInitializer {
 			}
 			Config.saveIfChanged();
 			while (knife.consumeClick()) Karambit.enabled = !Karambit.enabled;
-			while (inspect.consumeClick()) Karambit.inspect();
+			while (inspect.consumeClick()) {
+				// Shift + R picks the next style, R plays it.
+				if (mc.options.keyShift.isDown()) {
+					InspectStyles.selected = (InspectStyles.selected + 1) % InspectStyles.NAMES.length;
+					if (mc.player != null) {
+						mc.player.displayClientMessage(Component.literal(
+								"Inspect: " + InspectStyles.NAMES[InspectStyles.selected]), true);
+					}
+				}
+				Karambit.inspect();
+			}
 			// Right click also inspects. Only on the first tick of the press.
 			boolean use = mc.screen == null && mc.options.keyUse.isDown();
 			if (use && !usedLastTick && mc.player != null

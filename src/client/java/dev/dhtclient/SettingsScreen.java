@@ -43,7 +43,11 @@ public class SettingsScreen extends DhtScreen {
 		onOff(right, y + 110, "Jump rings", () -> Visuals.steps, () -> Visuals.steps = !Visuals.steps);
 		onOff(right, y + 132, "Karambit", () -> Karambit.enabled, () -> Karambit.enabled = !Karambit.enabled);
 
-		button(width / 2 - 75, y + 160, 150, "Done", this::onClose);
+		toggle(right, y + 154, 150, () -> "Inspect: " + InspectStyles.NAMES[InspectStyles.selected],
+				() -> false,
+				() -> InspectStyles.selected = (InspectStyles.selected + 1) % InspectStyles.NAMES.length);
+
+		button(left, y + 154, 150, "Done", this::onClose);
 	}
 
 	private void onOff(int x, int y, String name, java.util.function.BooleanSupplier on, Runnable flip) {

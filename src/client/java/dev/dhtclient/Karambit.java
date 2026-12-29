@@ -61,6 +61,30 @@ public class Karambit {
 		return p <= 1 ? p : -1;
 	}
 
+	/**
+	 * The inspect animation, copied from how CS2 does it. Each row is:
+	 * time (0 to 1), move x, move y, turn (yaw), tilt (roll), knife spin, left hand.
+	 */
+	private static final float[][] INSPECT = {
+			{0.00F, 0, 0, 0, 0, 0, 0},
+			{0.14F, -0.08F, -0.08F, 30, -80, 0, 1},   // both hands come up, knife lies flat
+			{0.40F, -0.10F, -0.07F, 45, -90, 0, 1},   // hold and look
+			{0.52F, 0.02F, 0.08F, -20, -25, 0, 0},    // right hand lifts, left hand leaves
+			{0.74F, 0, 0.08F, -55, 10, 1080, 0},      // three spins on the finger
+			{0.87F, 0, 0.02F, -10, 15, 1080, 0},
+			{1.00F, 0, 0, 0, 0, 1080, 0}};
+
+	private static float key(float time, int column) {
+		for (int i = 1; i < INSPECT.length; i++) {
+			if (time <= INSPECT[i][0]) {
+				float[] a = INSPECT[i - 1];
+				float[] b = INSPECT[i];
+				return a[column] + (b[column] - a[column]) * ease((time - a[0]) / (b[0] - a[0]));
+			}
+		}
+		return INSPECT[INSPECT.length - 1][column];
+	}
+
 	private static float ease(float t) {
 		t = Math.max(0, Math.min(1, t));
 		return t * t * (3 - 2 * t);
@@ -82,19 +106,21 @@ public class Karambit {
 		}
 		lastSwing = swing;
 
-		float x = 0.40F;
-		float y = -0.09F + (float) Math.sin(now / 500_000_000.0) * 0.004F;
+		// Where the knife hand rests.
+		float x = 0.36F;
+		float y = -0.05F + (float) Math.sin(now / 500_000_000.0) * 0.004F;
 		float z = -0.75F;
-		float yaw = -20;
+		float yaw = -15;
 		float roll = 0;
 		float spin = 0;
+		float leftHand = 0; // 0 = hidden below the screen, 1 = fully shown
 
 		float draw = progress(drawStart, 0.8F, now);
 		float slash = progress(slashStart, 0.35F, now);
-		float inspect = progress(inspectStart, 4F, now);
+		float inspect = progress(inspectStart, InspectStyles.seconds(), now);
 
 		if (draw >= 0) {
-			y -= (1 - ease(draw * 1.8F)) * 0.55F;
+			y -= (1 - ease(draw * 1.8F)) * 0.6F;
 			spin = 720 * ease(draw); // two turns around the finger ring
 		}
 		if (slash >= 0) {
@@ -104,33 +130,42 @@ public class Karambit {
 			z -= s * 0.10F;
 			roll = s * (backhand ? -55 : 75);
 			yaw -= s * 30;
-		} else if (inspect >= 0) {
-			float hold = Math.min(1, Math.min(inspect, 1 - inspect) * 6);
-			x -= 0.22F * hold;
-			y += 0.06F * hold;
-			// Show one side, spin on the ring, show the other side, go back.
-			yaw += 55 * ease(inspect / 0.2F) - 125 * ease((inspect - 0.55F) / 0.15F)
-					+ 70 * ease((inspect - 0.85F) / 0.15F);
-			roll = -25 * hold;
-			spin = 1080 * ease((inspect - 0.25F) / 0.3F);
+		} else if (inspect >= 0 && InspectStyles.isCs2()) {
+			x += key(inspect, 1);
+			y += key(inspect, 2);
+			yaw += key(inspect, 3);
+			roll += key(inspect, 4);
+			spin = key(inspect, 5);
+			leftHand = key(inspect, 6);
 		}
 
 		pose.pushPose();
 		pose.translate(x, y, z);
+		// The other inspect styles (not while attacking).
+		float style = slash < 0 ? inspect : -1;
+		if (style >= 0) InspectStyles.moveHand(pose, style);
 		pose.mulPose(Axis.YP.rotationDegrees(yaw));
 		pose.mulPose(Axis.ZP.rotationDegrees(roll));
 
 		// The knife turns around the ring, which is the point (0, 0, 0).
 		pose.pushPose();
+		if (style >= 0) InspectStyles.moveKnife(pose, style);
 		pose.mulPose(Axis.ZP.rotationDegrees(spin));
 		pose.mulPose(Axis.ZP.rotationDegrees(90));
-		pose.scale(0.0017F, 0.0017F, 0.0017F);
+		pose.scale(0.0022F, 0.0022F, 0.0022F);
 		collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(WHITE),
 				(matrix, consumer) -> knife(matrix, consumer, light));
 		pose.popPose();
 
-		hand(pose, collector, light);
+		hand(pose, collector, light, false);
 		pose.popPose();
+
+		if (leftHand > 0) {
+			pose.pushPose();
+			pose.translate(-0.30F, -0.30F - (1 - leftHand) * 0.5F, -0.75F);
+			hand(pose, collector, light, true);
+			pose.popPose();
+		}
 	}
 
 	private static void knife(PoseStack.Pose matrix, VertexConsumer consumer, int light) {
@@ -143,8 +178,8 @@ public class Karambit {
 		}
 	}
 
-	/** Your own arm, using your skin, holding the knife. */
-	private static void hand(PoseStack pose, SubmitNodeCollector collector, int light) {
+	/** Your own arm, using your skin, as big and square as in normal Minecraft. */
+	private static void hand(PoseStack pose, SubmitNodeCollector collector, int light, boolean left) {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null) {
 			return;
@@ -153,40 +188,44 @@ public class Karambit {
 		Identifier texture = skin.body().texturePath();
 		// Slim skins have arms 3 pixels wide, the others 4.
 		int wide = skin.model() == PlayerModelType.SLIM ? 3 : 4;
-		float half = wide * 0.011F;
+		float half = wide * 0.022F;
 
 		pose.pushPose();
-		pose.translate(0.01F, -0.08F, 0);
-		pose.mulPose(Axis.ZP.rotationDegrees(-132));
-		// The arm itself, then the outer layer (sleeve) a tiny bit bigger.
-		arm(pose, collector, texture, light, half, 0.044F, 0, wide, 16);
-		arm(pose, collector, texture, light, half, 0.044F, 0.004F, wide, 32);
+		pose.translate(left ? 0 : 0.02F, -0.14F, -0.12F);
+		pose.mulPose(Axis.ZP.rotationDegrees(left ? 140 : -132));
+		// Where each layer starts in the skin picture: the arm, then the sleeve.
+		int skinU = left ? 32 : 40;
+		int skinV = left ? 48 : 16;
+		int sleeveU = left ? 48 : 40;
+		int sleeveV = left ? 48 : 32;
+		arm(pose, collector, texture, light, half, 0.088F, 0, wide, skinU, skinV);
+		arm(pose, collector, texture, light, half, 0.088F, 0.006F, wide, sleeveU, sleeveV);
 		pose.popPose();
 	}
 
 	/**
 	 * One arm box. The hand end is at the bottom (y0) and the shoulder at the top (y1).
-	 * top is where this layer starts in the skin picture (16 = arm, 32 = sleeve).
+	 * u and top are where this layer starts in the skin picture.
 	 */
 	private static void arm(PoseStack pose, SubmitNodeCollector collector, Identifier texture, int light,
-			float halfX, float halfZ, float grow, int wide, int top) {
+			float halfX, float halfZ, float grow, int wide, int u, int top) {
 		float x0 = -halfX - grow;
 		float x1 = halfX + grow;
 		float z0 = -halfZ - grow;
 		float z1 = halfZ + grow;
-		float y0 = -0.05F - grow;
-		float y1 = 0.60F + grow;
+		float y0 = -0.09F - grow;
+		float y1 = 0.85F + grow;
 		int side = top + 4;
 		int end = top + 16;
 		collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(texture), (m, c) -> {
 			// front, back, outer side, inner side
-			face(m, c, light, x0, y0, y1, z1, x1, z1, 44, 44 + wide, side, end, 0, 0, 1);
-			face(m, c, light, x1, y0, y1, z0, x0, z0, 48 + wide, 48 + 2 * wide, side, end, 0, 0, -1);
-			face(m, c, light, x1, y0, y1, z1, x1, z0, 40, 44, side, end, 1, 0, 0);
-			face(m, c, light, x0, y0, y1, z0, x0, z1, 44 + wide, 48 + wide, side, end, -1, 0, 0);
+			face(m, c, light, x0, y0, y1, z1, x1, z1, u + 4, u + 4 + wide, side, end, 0, 0, 1);
+			face(m, c, light, x1, y0, y1, z0, x0, z0, u + 8 + wide, u + 8 + 2 * wide, side, end, 0, 0, -1);
+			face(m, c, light, x1, y0, y1, z1, x1, z0, u, u + 4, side, end, 1, 0, 0);
+			face(m, c, light, x0, y0, y1, z0, x0, z1, u + 4 + wide, u + 8 + wide, side, end, -1, 0, 0);
 			// the two ends: hand, then shoulder
-			cap(m, c, light, x0, x1, y0, z0, z1, 44 + wide, 44 + 2 * wide, top, side, -1);
-			cap(m, c, light, x0, x1, y1, z0, z1, 44, 44 + wide, top, side, 1);
+			cap(m, c, light, x0, x1, y0, z0, z1, u + 4 + wide, u + 4 + 2 * wide, top, side, -1);
+			cap(m, c, light, x0, x1, y1, z0, z1, u + 4, u + 4 + wide, top, side, 1);
 		});
 	}
 
