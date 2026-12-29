@@ -40,7 +40,12 @@ public class DhtClient implements ClientModInitializer {
 
 		KeyMapping auraColor = key("aura_color", GLFW.GLFW_KEY_M, category);
 
+		KeyMapping knife = key("knife", GLFW.GLFW_KEY_K, category);
+		KeyMapping inspect = key("inspect", GLFW.GLFW_KEY_R, category);
+
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			while (knife.consumeClick()) Karambit.enabled = !Karambit.enabled;
+			while (inspect.consumeClick()) Karambit.inspect();
 			while (auraColor.consumeClick()) {
 				Visuals.auraColor = (Visuals.auraColor + 1) % Visuals.AURA_COLORS.length;
 				if (mc.player != null) {
