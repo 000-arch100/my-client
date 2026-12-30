@@ -2,7 +2,6 @@ package dev.dhtclient;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -17,6 +16,8 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
+import org.joml.Quaternionf;
+
 /** A karambit and hand that replace the sword in first person. */
 public class Karambit {
 	public static boolean enabled = true;
@@ -25,6 +26,20 @@ public class Karambit {
 			Identifier.fromNamespaceAndPath("dhtclient", "textures/white.png");
 	/** One row per triangle: 3 corners (9 numbers), normal (3), color (3). */
 	private static final float[][] TRIANGLES = load();
+
+	/** Hand-made animations: idle, draw, slash 1, slash 2, inspect. */
+	private static final Clip[] CLIPS = loadClips();
+	private static final int IDLE = 0;
+	private static final int DRAW = 1;
+	private static final int SLASH = 2; // and 3
+	private static final int INSPECT = 4;
+
+	/** Each frame: knife position (3) and turn (4), then arm position (3) and turn (4). */
+	private record Clip(float fps, float[][] frames) {
+		float seconds() {
+			return frames.length / fps;
+		}
+	}
 
 	private static long lastFrame;
 	private static long drawStart;
@@ -35,6 +50,26 @@ public class Karambit {
 
 	public static void inspect() {
 		inspectStart = System.nanoTime();
+	}
+
+	private static Clip[] loadClips() {
+		try (InputStream file = Karambit.class.getResourceAsStream("/assets/dhtclient/models/karambit_anim.bin")) {
+			DataInputStream in = new DataInputStream(new BufferedInputStream(file));
+			Clip[] clips = new Clip[5];
+			for (int c = 0; c < clips.length; c++) {
+				float fps = in.readFloat();
+				float[][] frames = new float[in.readInt()][14];
+				for (float[] frame : frames) {
+					for (int i = 0; i < frame.length; i++) {
+						frame[i] = in.readFloat();
+					}
+				}
+				clips[c] = new Clip(fps, frames);
+			}
+			return clips;
+		} catch (IOException e) {
+			throw new IllegalStateException("Could not load the knife animations", e);
+		}
 	}
 
 	private static float[][] load() {
@@ -61,111 +96,71 @@ public class Karambit {
 		return p <= 1 ? p : -1;
 	}
 
-	/**
-	 * The inspect animation, copied from how CS2 does it. Each row is:
-	 * time (0 to 1), move x, move y, turn (yaw), tilt (roll), knife spin, left hand.
-	 */
-	private static final float[][] INSPECT = {
-			{0.00F, 0, 0, 0, 0, 0, 0},
-			{0.14F, -0.08F, -0.08F, 30, -80, 0, 1},   // both hands come up, knife lies flat
-			{0.40F, -0.10F, -0.07F, 45, -90, 0, 1},   // hold and look
-			{0.52F, 0.02F, 0.08F, -20, -25, 0, 0},    // right hand lifts, left hand leaves
-			{0.74F, 0, 0.08F, -55, 10, 1080, 0},      // three spins on the finger
-			{0.87F, 0, 0.02F, -10, 15, 1080, 0},
-			{1.00F, 0, 0, 0, 0, 1080, 0}};
-
-	private static float key(float time, int column) {
-		for (int i = 1; i < INSPECT.length; i++) {
-			if (time <= INSPECT[i][0]) {
-				float[] a = INSPECT[i - 1];
-				float[] b = INSPECT[i];
-				return a[column] + (b[column] - a[column]) * ease((time - a[0]) / (b[0] - a[0]));
-			}
-		}
-		return INSPECT[INSPECT.length - 1][column];
-	}
-
-	private static float ease(float t) {
-		t = Math.max(0, Math.min(1, t));
-		return t * t * (3 - 2 * t);
-	}
-
 	public static void render(PoseStack pose, SubmitNodeCollector collector, int light, float swing) {
 		long now = System.nanoTime();
 		// Not drawn a moment ago means the knife was just pulled out.
 		if (now - lastFrame > 250_000_000L) {
 			drawStart = now;
+			slashStart = 0;
 			inspectStart = 0;
 		}
 		lastFrame = now;
 		// The game's swing goes above 0 when you attack: start our slash.
 		if (swing > 0 && (lastSwing == 0 || swing < lastSwing)) {
 			slashStart = now;
+			drawStart = 0;
 			inspectStart = 0;
 			backhand = !backhand;
 		}
 		lastSwing = swing;
 
-		// Where the knife hand rests.
-		float x = 0.36F;
-		float y = -0.05F + (float) Math.sin(now / 500_000_000.0) * 0.004F;
-		float z = -0.75F;
-		float yaw = -15;
-		float roll = 0;
-		float spin = 0;
-		float leftHand = 0; // 0 = hidden below the screen, 1 = fully shown
+		int slashClip = backhand ? SLASH + 1 : SLASH;
+		float slash = progress(slashStart, CLIPS[slashClip].seconds(), now);
+		float draw = progress(drawStart, CLIPS[DRAW].seconds(), now);
+		float inspect = progress(inspectStart, CLIPS[INSPECT].seconds(), now);
 
-		float draw = progress(drawStart, 0.8F, now);
-		float slash = progress(slashStart, 0.35F, now);
-		float inspect = progress(inspectStart, InspectStyles.seconds(), now);
-
-		if (draw >= 0) {
-			y -= (1 - ease(draw * 1.8F)) * 0.6F;
-			spin = 720 * ease(draw); // two turns around the finger ring
-		}
+		Clip clip = CLIPS[IDLE];
+		float time = (now / 1_000_000_000F) % clip.seconds() / clip.seconds();
 		if (slash >= 0) {
-			float s = (float) Math.sin(slash * Math.PI);
-			x -= s * 0.38F;
-			y += s * (backhand ? 0.10F : -0.06F);
-			z -= s * 0.10F;
-			roll = s * (backhand ? -55 : 75);
-			yaw -= s * 30;
-		} else if (inspect >= 0 && InspectStyles.isCs2()) {
-			x += key(inspect, 1);
-			y += key(inspect, 2);
-			yaw += key(inspect, 3);
-			roll += key(inspect, 4);
-			spin = key(inspect, 5);
-			leftHand = key(inspect, 6);
+			clip = CLIPS[slashClip];
+			time = slash;
+		} else if (draw >= 0) {
+			clip = CLIPS[DRAW];
+			time = draw;
+		} else if (inspect >= 0) {
+			clip = CLIPS[INSPECT];
+			time = inspect;
 		}
 
-		pose.pushPose();
-		pose.translate(x, y, z);
-		// The other inspect styles (not while attacking).
-		float style = slash < 0 ? inspect : -1;
-		if (style >= 0) InspectStyles.moveHand(pose, style);
-		pose.mulPose(Axis.YP.rotationDegrees(yaw));
-		pose.mulPose(Axis.ZP.rotationDegrees(roll));
+		// Blend between the two nearest frames so it stays smooth at any FPS.
+		float at = time * (clip.frames().length - 1);
+		int first = Math.max(0, Math.min((int) at, clip.frames().length - 1));
+		float[] a = clip.frames()[first];
+		float[] b = clip.frames()[Math.min(first + 1, clip.frames().length - 1)];
+		float mix = at - first;
 
-		// The knife turns around the ring, which is the point (0, 0, 0).
 		pose.pushPose();
-		if (style >= 0) InspectStyles.moveKnife(pose, style);
-		pose.mulPose(Axis.ZP.rotationDegrees(spin));
-		pose.mulPose(Axis.ZP.rotationDegrees(90));
+		move(pose, a, b, mix, 0);
 		pose.scale(0.0022F, 0.0022F, 0.0022F);
 		collector.submitCustomGeometry(pose, RenderTypes.entityCutoutNoCull(WHITE),
 				(matrix, consumer) -> knife(matrix, consumer, light));
 		pose.popPose();
 
-		hand(pose, collector, light, false);
+		pose.pushPose();
+		move(pose, a, b, mix, 7);
+		hand(pose, collector, light);
 		pose.popPose();
+	}
 
-		if (leftHand > 0) {
-			pose.pushPose();
-			pose.translate(-0.30F, -0.30F - (1 - leftHand) * 0.5F, -0.75F);
-			hand(pose, collector, light, true);
-			pose.popPose();
-		}
+	/** Moves and turns to where the frame says. from is where that part starts in the frame. */
+	private static void move(PoseStack pose, float[] a, float[] b, float mix, int from) {
+		pose.translate(
+				a[from] + (b[from] - a[from]) * mix,
+				a[from + 1] + (b[from + 1] - a[from + 1]) * mix,
+				a[from + 2] + (b[from + 2] - a[from + 2]) * mix);
+		Quaternionf turn = new Quaternionf(a[from + 3], a[from + 4], a[from + 5], a[from + 6]);
+		turn.slerp(new Quaternionf(b[from + 3], b[from + 4], b[from + 5], b[from + 6]), mix);
+		pose.mulPose(turn);
 	}
 
 	private static void knife(PoseStack.Pose matrix, VertexConsumer consumer, int light) {
@@ -179,7 +174,7 @@ public class Karambit {
 	}
 
 	/** Your own arm, using your skin, as big and square as in normal Minecraft. */
-	private static void hand(PoseStack pose, SubmitNodeCollector collector, int light, boolean left) {
+	private static void hand(PoseStack pose, SubmitNodeCollector collector, int light) {
 		LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null) {
 			return;
@@ -188,19 +183,11 @@ public class Karambit {
 		Identifier texture = skin.body().texturePath();
 		// Slim skins have arms 3 pixels wide, the others 4.
 		int wide = skin.model() == PlayerModelType.SLIM ? 3 : 4;
-		float half = wide * 0.022F;
+		float half = wide * 0.028F;
 
-		pose.pushPose();
-		pose.translate(left ? 0 : 0.02F, -0.14F, -0.12F);
-		pose.mulPose(Axis.ZP.rotationDegrees(left ? 140 : -132));
 		// Where each layer starts in the skin picture: the arm, then the sleeve.
-		int skinU = left ? 32 : 40;
-		int skinV = left ? 48 : 16;
-		int sleeveU = left ? 48 : 40;
-		int sleeveV = left ? 48 : 32;
-		arm(pose, collector, texture, light, half, 0.088F, 0, wide, skinU, skinV);
-		arm(pose, collector, texture, light, half, 0.088F, 0.006F, wide, sleeveU, sleeveV);
-		pose.popPose();
+		arm(pose, collector, texture, light, half, 0.112F, 0, wide, 40, 16);
+		arm(pose, collector, texture, light, half, 0.112F, 0.006F, wide, 40, 32);
 	}
 
 	/**

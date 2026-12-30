@@ -31,7 +31,6 @@ public class Config {
 		p.setProperty("steps", String.valueOf(Visuals.steps));
 		p.setProperty("karambit", String.valueOf(Karambit.enabled));
 		p.setProperty("aspect", String.valueOf(AspectRatio.selected));
-		p.setProperty("inspect", String.valueOf(InspectStyles.selected));
 		return p;
 	}
 
@@ -58,7 +57,6 @@ public class Config {
 		Visuals.steps = bool(p, "steps");
 		Karambit.enabled = bool(p, "karambit");
 		AspectRatio.selected = number(p, "aspect", AspectRatio.NAMES.length);
-		InspectStyles.selected = number(p, "inspect", InspectStyles.NAMES.length);
 		saved = current();
 	}
 
